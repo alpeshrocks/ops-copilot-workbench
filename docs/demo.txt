@@ -1,0 +1,18 @@
+=== Ops Copilot Workbench Offline Demo ===
+
+[1] FRT-101 (Pallet crush damage on CNC valve shipment)
+    Citations verified: 17/17
+    Role: Coordinator | Blast radius: $1,280.00 | Policy allowed: True
+    Apply outcome: applied | Orphans: 0 | Ledger balanced: True
+
+[2] FRT-102 (Chiller compressor housing dented in transit)
+    Role: Coordinator | Policy allowed: False
+    Gate reason: Blocked by RBAC: blast radius $7,350.00 exceeds Coordinator limit ($1,500). Requires Ops Manager.
+    Role: Ops Manager | Fault injected at step 3 | Outcome: rolled_back
+    Steps: 1:committed, 2:committed, 3:failed, 2:compensated, 1:compensated | Orphans: 0
+
+[3] FRT-105 (Invoice line-sum mismatch on pump order)
+    Action: abstain_manual_review
+    Blocking failure: Arithmetic mismatch: line items sum to $8,200.00 vs subtotal $9,050.00.
+
+[4] Final enterprise integrity: ok=True | orphans=0 | note=All 4 enterprise systems reconciled: 0 orphaned rows, AP ledger balanced.

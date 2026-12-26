@@ -1,0 +1,14 @@
+services:
+  workbench:
+    build: .
+    ports:
+      - "127.0.0.1:8812:8812"
+    environment:
+      - OPSWORKBENCH_DB_PATH=/app/data/workbench.db
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_MODEL=llama3.2:latest
+    volumes:
+      - workbench_data:/app/data
+
+volumes:
+  workbench_data:
