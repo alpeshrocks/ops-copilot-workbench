@@ -6,7 +6,7 @@ Supply-chain and freight claims workbench that extracts grounded line and charac
 
 ## What I found
 
-All numbers below are produced directly by `uv run python scripts/report.py` from `results/extraction_eval.jsonl` and `results/saga_chaos.jsonl`.
+Numbers come from `results/extraction_eval.jsonl` and `results/saga_chaos.jsonl`, printed by `uv run python scripts/report.py`.
 
 ### 1. Grounded extraction and selective abstention
 
@@ -35,12 +35,12 @@ Breakdown by document layout:
 | `regex_baseline` | standard | 22 | 100.0% (286/286, 95% CI 98.7-100.0%) | 100.0% (22/22, 95% CI 85.1-100.0%) |
 | `regex_baseline` | prose | 8 | 0.0% (0/104, 95% CI 0.0-3.6%) | 0.0% (0/8, 95% CI 0.0-32.4%) |
 
-Key findings:
+Findings:
 
-- `llama3.2:latest` (30/30 complete) extracted 94.6% of fields accurately overall (90.4% on paraphrased prose where the template regex baseline scored 0.0%), but approved **8/8 (100.0%)** unresolvable cases when allowed to decide on its own.
-- `qwen2.5-coder:latest` (21/30 completed across two 8-minute heavy-lane chunks, including all 8 unresolvable cases) reached **100.0% (208/208)** field accuracy on standard layout and **100.0% (126/126)** citation section accuracy, yet still approved **6/8 (75.0%)** unresolvable cases directly.
-- Adding the deterministic cross-field verifier and abstention gate cut the false-action rate on unresolvable cases to **0.0% (0/8)** for both models (`56.7%` coverage on `llama3.2:latest`, `38.1%` coverage on `qwen2.5-coder:latest`).
-- Honest trade-off: `qwen2.5-coder:latest` reached `100.0%` (16/16) verified action accuracy on standard layouts but `0.0%` (0/5) on verified prose cases because minor extraction slips triggered abstention rather than unsafe posting. Average local latency under shared-host contention was **18.5s/case** (3B) and **44.4s/case** (7B) versus **1.6 ms** for regex.
+- `llama3.2:latest` (30/30 complete) extracted 94.6% of fields accurately overall (90.4% on paraphrased prose where the template regex baseline scored 0.0%), but approved 8/8 (100.0%) unresolvable cases when allowed to decide on its own.
+- `qwen2.5-coder:latest` (21/30 completed across two 8-minute heavy-lane chunks, including all 8 unresolvable cases) reached 100.0% (208/208) field accuracy on standard layout and 100.0% (126/126) citation section accuracy, yet still approved 6/8 (75.0%) unresolvable cases directly.
+- Adding the deterministic cross-field verifier and abstention step cut the false-action rate on unresolvable cases to 0.0% (0/8) for both models (`56.7%` coverage on `llama3.2:latest`, `38.1%` coverage on `qwen2.5-coder:latest`).
+- On `qwen2.5-coder:latest`, verified action accuracy reached `100.0%` (16/16) on standard layouts and `0.0%` (0/5) on prose cases, where minor extraction slips caused abstention and stopped posting. Average local latency under shared-host contention was 18.5s/case (3B) and 44.4s/case (7B), versus 1.6 ms for regex.
 
 ### 2. Saga writeback chaos benchmark (100 workflows)
 
@@ -65,7 +65,7 @@ uv run opsworkbench serve --host 127.0.0.1 --port 8812
 Open `http://127.0.0.1:8812` to use the 3-pane workbench:
 
 - Left pane: 10-case exception triage queue with status badges and dollar exposure.
-- Center pane: SSE streaming agent timeline (`parse -> cite -> validate -> plan`), clickable citation chips, deterministic check list, Terraform-style before/after diff table, role-gated approval card, and fault-injection selector (Steps 1-4).
+- Center pane: SSE streaming agent timeline (`parse -> cite -> validate -> plan`), clickable citation chips, deterministic check list, Terraform-style before/after diff table, role-checked approval card, and fault-injection selector (Steps 1-4).
 - Right pane: multi-section BOL/Invoice/Claim viewer with clickable inline citation highlights synced to the center pane.
 - Top bar: role switcher (`Coordinator` $1,500, `Ops Manager` $10,000, `VP Finance` $100,000), `Workbench` / `Telemetry / ROI` tab switcher, ledger integrity badge, and `Reset Demo`.
 
@@ -93,7 +93,7 @@ flowchart LR
 
 - Frozen test set: 30 synthetic multi-section freight cases in `src/opsworkbench/fixtures.py` (14 standard resolvable, 8 prose resolvable, 8 unresolvable).
 - Simple baseline: template-bound key-value regex parser plus deterministic math validator (`regex_baseline`), and non-transactional sequential writes without rollback (`naive_sequential`).
-- Verification gates:
+- Verification checks:
 
 ```bash
 uv run ruff check .
@@ -116,23 +116,23 @@ python3 "../build-queue/heavy.py" --lane heavy --name ops-copilot-workbench --ma
   uv run opsworkbench eval-extraction --output results/extraction_eval.jsonl --model llama3.2:latest --timeout 60
 ```
 
-- Hardware and load average during timing: Apple M3 (8 cores, 16 GB RAM). Load average was `10.85 14.39 9.54` at build start and `41.81 30.29 18.13` before the benchmark run while sibling builds shared the machine, so Ollama latency (`21.8s/case`) should be read as heavily contended local timing, not isolated throughput.
+- Hardware and load average during timing: Apple M3 (8 cores, 16 GB RAM). Load average was `10.85 14.39 9.54` at build start and `41.81 30.29 18.13` before the benchmark run while sibling builds shared the machine, so Ollama latency (`21.8s/case`) reflects heavy contention on a shared host.
 
 ## Limits and failures seen
 
-- All 30 freight cases, labels, and enterprise seed tables are synthetic fixtures generated by the coding assistant and have **not** been human-reviewed.
+- All 30 freight cases, labels, and enterprise seed tables are synthetic fixtures generated by the coding assistant and have not been human-reviewed.
 - Real failures discovered during this build:
-  1. **Regex trailing-period capture bug:** the initial prose parser in `src/opsworkbench/extractor.py` matched dollar values with `[\d.,]+`, which swallowed the trailing sentence period on lines such as `with tax of $570.00.` and caused `float("570.00.")` to raise `ValueError` and silently return `None`. Caught by `test_workbench_grounded_perfect_action_decision_on_frozen_corpus` on `FRT-104` and fixed by tightening patterns to `[\d,]+(?:\.\d+)?` and stripping trailing periods.
-  2. **3B LLM rubber-stamping and numeric slips:** `llama3.2:latest` returned `approve_claim_and_credit` on 8/8 unresolvable cases even after extracting the contradictory fields, and produced 4 numeric errors caught by the verifier (`FRT-101` `$13,824` -> `$13,224`, `FRT-103` `$48,000` -> `$48,220`, `FRT-104` `$10,070` -> `$10,700`, `FRT-111` unit price `$3,100` returned as line total `$24,800`), plus 25/132 unverified quote substrings.
-  3. **SQLite thread-safety race caught in live browser testing:** concurrent `GET /api/telemetry` and `GET /api/systems/snapshot` requests from the React workbench shared one `sqlite3.Connection` (`check_same_thread=False`), triggering `TypeError: 'NoneType' object is not subscriptable` inside `check_integrity()`. Fixed with `threading.RLock()` in `src/opsworkbench/store.py` and route locking in `src/opsworkbench/api.py`, covered by `test_concurrent_telemetry_and_snapshot_thread_safe`, and re-verified in the browser (`21/21` `/api/` calls returning `200 OK`, zero console errors).
-  4. **Partial 7B Ollama eval:** `llama3.2:latest` completed `30/30` cases; `qwen2.5-coder:latest` completed `21/30` cases before hitting two 8-minute heavy-lane caps on the shared Mac.
-- The simulated enterprise systems share one SQLite file with independent commits per step rather than separate networked services. Real distributed systems add network partitions, partial ack timeouts, and non-reversible external emails (Step 4 here deletes the simulated `customer_comms` row; in production, email needs an outbox delay or retraction notice).
+  1. The initial prose parser in `src/opsworkbench/extractor.py` matched dollar values with `[\d.,]+`, which swallowed the trailing sentence period on lines such as `with tax of $570.00.` and caused `float("570.00.")` to raise `ValueError` and silently return `None`. `test_workbench_grounded_perfect_action_decision_on_frozen_corpus` caught it on `FRT-104`. Tightening patterns to `[\d,]+(?:\.\d+)?` and stripping trailing periods fixed it.
+  2. `llama3.2:latest` returned `approve_claim_and_credit` on 8/8 unresolvable cases even after extracting the contradictory fields. It also made 4 numeric errors caught by the verifier (`FRT-101` `$13,824` to `$13,224`, `FRT-103` `$48,000` to `$48,220`, `FRT-104` `$10,070` to `$10,700`, `FRT-111` unit price `$3,100` returned as line total `$24,800`), plus 25/132 unverified quote substrings.
+  3. Concurrent `GET /api/telemetry` and `GET /api/systems/snapshot` requests from the React workbench shared one `sqlite3.Connection` (`check_same_thread=False`), which caused `TypeError: 'NoneType' object is not subscriptable` inside `check_integrity()`. Adding `threading.RLock()` in `src/opsworkbench/store.py` and route locking in `src/opsworkbench/api.py` fixed the race. `test_concurrent_telemetry_and_snapshot_thread_safe` covers it, and browser re-testing showed `21/21` `/api/` calls returning `200 OK` with zero console errors.
+  4. `llama3.2:latest` completed `30/30` cases; `qwen2.5-coder:latest` completed `21/30` cases before hitting two 8-minute heavy-lane caps on the shared Mac.
+- The four simulated enterprise systems live in one SQLite file with independent commits per step. Unlike separate networked services, they do not model network partitions, partial ack timeouts, or non-reversible external emails. Step 4 here deletes the simulated `customer_comms` row; in production, email needs an outbox delay or retraction notice.
 
 ## Credits and not yet run on larger models
 
 Built with Python 3.12, FastAPI, Pydantic v2, httpx, Uvicorn, stdlib sqlite3, React 19, TypeScript, and Vite. Statistical intervals use two-sided Wilson score 95% confidence bounds.
 
-Not yet run on larger models (>7B) or the final 9 `qwen2.5-coder:latest` cases. A ready-to-run Google Colab GPU notebook is provided at `notebooks/colab_eval.ipynb` (not yet executed on Colab):
+Models larger than 7B and the final 9 `qwen2.5-coder:latest` cases have not been run yet. `notebooks/colab_eval.ipynb` configures a Google Colab GPU run (not yet executed on Colab):
 
 https://colab.research.google.com/github/alpeshrocks/ops-copilot-workbench/blob/main/notebooks/colab_eval.ipynb
 

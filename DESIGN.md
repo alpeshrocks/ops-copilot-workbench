@@ -1,11 +1,11 @@
-# Design Notes: Ops Copilot Workbench
+# Design notes: Ops Copilot Workbench
 
 ## Goals
 
-This repository demonstrates three production patterns for operations agents that touch systems of record:
+This repository implements three patterns for operations agents that touch systems of record:
 
 1. Grounded extraction with exact section, line, and character spans so an operator can verify every value against the source packet.
-2. Deterministic cross-field verification and selective abstention so arithmetic mismatches, contradictions, missing evidence, duplicate invoices, and policy violations route to manual review rather than triggering writebacks.
+2. Deterministic cross-field verification and selective abstention so arithmetic mismatches, contradictions, missing evidence, duplicate invoices, and policy violations route to manual review without writing back.
 3. Two-phase Plan/Apply Saga execution with RBAC dollar limits, idempotency keys, and LIFO compensating rollbacks across four simulated enterprise systems in SQLite.
 
 ## Architecture
@@ -18,13 +18,13 @@ This repository demonstrates three production patterns for operations agents tha
 - `src/opsworkbench/store.py`: SQLite simulation of four systems: `erp_inventory` (+ `adjustment_ledger`), `carrier_wms`, `billing_ap` (+ `credit_memos`), and `customer_comms`, plus `plans`, `idempotency_keys`, `case_states`, and `audit_events`. Includes `check_integrity()` to detect orphaned rows, double-posted credits, and AP balance drift.
 - `src/opsworkbench/saga.py`: RBAC limits (`Coordinator` $1,500, `Ops Manager` $10,000, `VP Finance` $100,000), deterministic `plan_resolution()`, transactional `apply_plan_saga()` with idempotency and compensating rollbacks, and `naive_sequential_apply()` as the chaos benchmark baseline.
 - `src/opsworkbench/api.py`: FastAPI REST + Server-Sent Events (`/api/cases/{id}/stream`) + static serving for `web/dist`.
-- `web/`: Lean React + TypeScript + Vite 3-pane operator workbench with warm monochrome editorial styling, no external font fetches, and zero UI framework bloat.
+- `web/`: React, TypeScript, and Vite 3-pane operator workbench with monochrome styling, no external font fetches, and no component library dependency.
 
 ## Why Saga instead of a single SQLite transaction
 
-In real enterprise operations, ERP, WMS, billing/AP, and customer communications live behind separate APIs and cannot share a two-phase commit lock. Using SQLite only as the local storage engine while keeping each step committed independently with explicit LIFO compensating closures models the real failure mode: partial state left behind when step 2, 3, or 4 fails mid-flight, or double-posting when a client retries after timeout.
+In real enterprise operations, ERP, WMS, billing/AP, and customer communications live behind separate APIs and cannot share a two-phase commit lock. Using SQLite only as the local storage engine while keeping each step committed independently with explicit LIFO compensating closures models the real failure mode: partial state left behind when step 2, 3, or 4 fails, or double-posting when a client retries after timeout.
 
-## Key trade-offs
+## Trade-offs
 
-- **Strict abstention lowers coverage on imperfect extractors.** When an LLM drops or misparses a numeric field, the deterministic verifier treats the missing value as a blocking failure and routes the case to manual review. That cuts false actions on unresolvable cases while shifting some resolvable cases to human review.
-- **No external model APIs or vector DBs.** Everything runs locally with pure Python 3.12 and optional local Ollama models.
+- Strict abstention lowers coverage on imperfect extractors. When an LLM drops or misparses a numeric field, the deterministic verifier treats the missing value as a blocking failure and routes the case to manual review. That cuts false actions on unresolvable cases while sending some resolvable cases to a human.
+- There are no external model APIs or vector databases. Everything runs locally with pure Python 3.12 and optional local Ollama models.
